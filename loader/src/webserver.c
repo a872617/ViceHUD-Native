@@ -158,7 +158,7 @@ static void http_reply(int fd, int code, const char *ctype, const char *body, si
     char head[256];
     const char *status = code == 200 ? "OK" : (code == 404 ? "Not Found" : "Bad Request");
     int hlen = snprintf(head, sizeof(head),
-        "HTTP/1.1 %d %s\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %zu\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        "HTTP/1.1 %d %s\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-cache, no-store, must-revalidate\r\nPragma: no-cache\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
         code, status, ctype, blen);
     send_all(fd, head, (size_t)hlen);
     if (body && blen) send_all(fd, body, blen);
