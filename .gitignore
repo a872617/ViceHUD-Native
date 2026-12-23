@@ -1,0 +1,19 @@
+# Build outputs & binaries
+build*/
+dist/
+*.o
+*.obj
+*.elf
+*.exe
+*.pdb
+*.pyc
+__pycache__/
+
+# Local data / dumps / logs
+local/
+*.vhi
+*.vhb
+*.sqlite
+*.log
+.DS_Store
+Thumbs.db
