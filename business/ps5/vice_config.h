@@ -17,6 +17,7 @@ struct ViceConfig {
     float police_bg_alpha = 0.42f;
     float police_x = 86.0f;
     float police_y = 606.0f;
+    float police_font_scale = 1.0f;  // 对讲/战术卡整体缩放系数（1.0=基准；0.80–3.00）：字号、背景宽度、行距同比联动，防文字出框，热重载
 
     bool lyrics_enabled = true;
     bool lyrics_bilingual = true;
@@ -25,6 +26,7 @@ struct ViceConfig {
     uint32_t lyrics_anim_ms = 280u;
     float lyrics_x = 2480.0f;
     float lyrics_y = 824.0f;
+    float lyrics_font_scale = 1.0f;  // 歌词字号缩放系数（1.0=基准；0.80–1.40），热重载
 
     bool reduced_motion = false;   // true = gentle fade-only / minimal slide (friendly for MEMC / motion sensitivity)
 
@@ -61,6 +63,7 @@ struct ViceConfig {
             else if (k == "police_bg_alpha") police_bg_alpha = std::clamp(std::strtof(v.c_str(), nullptr), 0.10f, 0.85f);
             else if (k == "police_x") police_x = std::clamp(std::strtof(v.c_str(), nullptr), 20.0f, 1800.0f);
             else if (k == "police_y") police_y = std::clamp(std::strtof(v.c_str(), nullptr), 120.0f, 1600.0f);
+            else if (k == "police_font_scale") police_font_scale = std::clamp(std::strtof(v.c_str(), nullptr), 0.80f, 3.00f);
             else if (k == "lyrics_enabled") lyrics_enabled = (v != "0" && v != "false");
             else if (k == "lyrics_bilingual") lyrics_bilingual = (v != "0" && v != "false");
             else if (k == "lyrics_scroll") lyrics_scroll = (v != "0" && v != "false");
@@ -68,6 +71,7 @@ struct ViceConfig {
             else if (k == "lyrics_anim_ms") lyrics_anim_ms = std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10)), 0u, 600u);
             else if (k == "lyrics_x") lyrics_x = std::clamp(std::strtof(v.c_str(), nullptr), 1400.0f, 3000.0f);
             else if (k == "lyrics_y") lyrics_y = std::clamp(std::strtof(v.c_str(), nullptr), 200.0f, 1600.0f);
+            else if (k == "lyrics_font_scale") lyrics_font_scale = std::clamp(std::strtof(v.c_str(), nullptr), 0.80f, 1.40f);
             else if (k == "reduced_motion") reduced_motion = (v == "1" || v == "true");
             else if (k == "npc_min_gain") npc_min_gain = std::clamp(std::strtof(v.c_str(), nullptr), 0.002f, 0.200f);
             else if (k == "npc_keep_gain") npc_keep_gain = std::clamp(std::strtof(v.c_str(), nullptr), 0.001f, 0.100f);
@@ -89,6 +93,7 @@ struct ViceConfig {
             "police_bg_alpha=%.2f\n"
             "police_x=%.0f\n"
             "police_y=%.0f\n"
+            "police_font_scale=%.2f\n"
             "lyrics_enabled=%d\n"
             "lyrics_bilingual=%d\n"
             "lyrics_scroll=%d\n"
@@ -96,6 +101,7 @@ struct ViceConfig {
             "lyrics_anim_ms=%u\n"
             "lyrics_x=%.0f\n"
             "lyrics_y=%.0f\n"
+            "lyrics_font_scale=%.2f\n"
             "reduced_motion=%d\n"
             "npc_min_gain=%.3f\n"
             "npc_keep_gain=%.3f\n"
@@ -106,12 +112,13 @@ struct ViceConfig {
             enabled ? 1 : 0,
             police_tactical ? "tactical" : "basic",
             police_bg_alpha, police_x, police_y,
+            police_font_scale,
             lyrics_enabled ? 1 : 0,
             lyrics_bilingual ? 1 : 0,
             lyrics_scroll ? 1 : 0,
             lyrics_banner ? 1 : 0,
             lyrics_anim_ms,
-            lyrics_x, lyrics_y,
+            lyrics_x, lyrics_y, lyrics_font_scale,
             reduced_motion ? 1 : 0,
             npc_min_gain, npc_keep_gain, pol_min_gain, pol_keep_gain,
             hysteresis_ms, radio_world_gain);

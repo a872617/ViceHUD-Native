@@ -155,6 +155,9 @@ constexpr float kMinGainScannerPos  = 0.030f;
 constexpr float kMinGainSpeechNpc   = 0.016f;
 constexpr float kKeepGainSpeechNpc  = 0.007f;
 constexpr float kMinGainWorldRadio  = 0.350f;
+// 调谐歌曲豁免电平地板：低于此电平视为不可闻残留（换车/关台后内存回填的后台曲目），
+// tuned 标志不再豁免。开门/关门都要求仍有可闻电平才给 tuned 迟滞缓冲。
+constexpr float kTunedSongFloor     = 0.030f;
 constexpr uint64_t kHysteresisMs    = 650ULL;
 
 volatile sig_atomic_t g_stop = 0;
@@ -1317,13 +1320,15 @@ class PoliceCardBridge {
         return std::max(h, 34.0f);
     }
 
-    static float estimate_police_height(const std::string& tag, const std::string& text) {
+    static float estimate_police_height(const std::string& tag, const std::string& text,
+                                        int font_sz, float card_scale) {
         size_t chars = 0;
         for (unsigned char c : tag) if ((c & 0xc0u) != 0x80u) ++chars;
         for (unsigned char c : text) if ((c & 0xc0u) != 0x80u) ++chars;
         chars += 2;
-        int lines = std::max(1, static_cast<int>((chars * 29 + 680) / 700));
-        return static_cast<float>(lines) * 38.0f;
+        float width_px = 700.0f * card_scale;
+        int lines = std::max(1, static_cast<int>((chars * static_cast<size_t>(font_sz) + width_px) / width_px));
+        return static_cast<float>(lines) * (38.0f * card_scale);
     }
 
     static std::string format_lyric_html(const std::string& zh, const std::string& en,
@@ -1452,9 +1457,10 @@ class PoliceCardBridge {
             else if (pool_[p].role == 2) cur_p = p;
             else if (pool_[p].role == 3) nxt_p = p;
         }
-        float cur_h = (cur_p >= 0) ? pool_[cur_p].est_h : 68.0f;
+        const float fs = cfg_.lyrics_font_scale;
+        float cur_h = (cur_p >= 0) ? pool_[cur_p].est_h : 68.0f * fs;
         if (prev_p >= 0) {
-            float y_prev = kCurAnchorY - pool_[prev_p].est_h - 22.0f;
+            float y_prev = kCurAnchorY - pool_[prev_p].est_h - 22.0f * fs;
             if (std::fabs(y_prev - pool_[prev_p].target_y) > 2.0f) {
                 pool_[prev_p].target_y = y_prev;
                 auto& s = shadow_mb_.texts[pool_[prev_p].slot_idx];
@@ -1466,7 +1472,7 @@ class PoliceCardBridge {
             }
         }
         if (nxt_p >= 0) {
-            float y_nxt = (cur_p >= 0) ? (kCurAnchorY + cur_h + 24.0f) : kCurAnchorY;
+            float y_nxt = (cur_p >= 0) ? (kCurAnchorY + cur_h + 24.0f * fs) : kCurAnchorY;
             if (std::fabs(y_nxt - pool_[nxt_p].target_y) > 2.0f) {
                 pool_[nxt_p].target_y = y_nxt;
                 auto& s = shadow_mb_.texts[pool_[nxt_p].slot_idx];
@@ -1724,9 +1730,10 @@ public:
         }
         if (!ev.status_title || !ev.status_detail) return;
 
-        std::string html = "<p align=\"left\"><font face=\"$font1\" size=\"25\" color=\"" +
+        int tac_sz = std::lround(25.0f * cfg_.police_font_scale);
+        std::string html = "<p align=\"left\"><font face=\"$font1\" size=\"" + std::to_string(tac_sz) + "\" color=\"" +
                            std::string(ev.tag_hex) + "\"><b>" + html_escape(ev.status_title) +
-                           "</b></font><font face=\"$font0\" size=\"25\" color=\"#E5E7EB\">  ·  " +
+                           "</b></font><font face=\"$font0\" size=\"" + std::to_string(tac_sz) + "\" color=\"#E5E7EB\">  ·  " +
                            html_escape(ev.status_detail) + "</font></p>";
         auto& s = shadow_mb_.texts[kTacticalSlot];
         bool fresh = (!tactical_visible_ || html != tactical_html_);
@@ -1737,7 +1744,7 @@ public:
         }
         s.x = cfg_.police_x;
         s.y = cfg_.police_y - 58.0f;
-        s.w = 680.0f;
+        s.w = 680.0f * cfg_.police_font_scale;
         s.alpha = 0.96f;
         s.bg_alpha = std::min(cfg_.police_bg_alpha + 0.08f, 0.75f);
         s.bar_alpha = 0.96f;
@@ -1896,6 +1903,15 @@ public:
         last_cur_idx_  = c_idx;
         last_nxt_idx_  = n_idx;
 
+        // 歌词字号缩放（热重载 cfg_.lyrics_font_scale）；基准字号随系数取整，行高/间距联动
+        const float fs = cfg_.lyrics_font_scale;
+        auto lyr_sz = [](int base, float f) { return std::max(8, static_cast<int>(std::lround(base * f))); };
+        const int cur_zh = lyr_sz(35, fs), cur_en = lyr_sz(26, fs);
+        const int prv_zh = lyr_sz(28, fs), prv_en = lyr_sz(21, fs);
+        const int nxt_zh = lyr_sz(30, fs), nxt_en = lyr_sz(22, fs);
+        const float gap_prev = 22.0f * fs;
+        const float gap_nxt  = 24.0f * fs;
+
         // Assign recycled slots for prev / cur / nxt (preserving existing slot identity for smooth glide!)
         int slot_prev = prev_c.active ? find_or_alloc_pool_slot(track_id, prev_c.cue_idx, now) : -1;
         int slot_cur  = cur_c.active  ? find_or_alloc_pool_slot(track_id, cur_c.cue_idx, now)  : -1;
@@ -1974,19 +1990,19 @@ public:
         float est_cur_h = (slot_cur >= 0)
             ? ((pool_[slot_cur].role == 2 && pool_[slot_cur].cue_idx == cur_c.cue_idx)
                ? pool_[slot_cur].est_h
-               : estimate_lyric_height(cur_c.zh, cur_c.en, 35, 26))
-            : 68.0f;
+               : estimate_lyric_height(cur_c.zh, cur_c.en, cur_zh, cur_en))
+            : 68.0f * fs;
         float est_prev_h = (slot_prev >= 0)
-            ? estimate_lyric_height(prev_c.zh, prev_c.en, 28, 21)
-            : 54.0f;
+            ? estimate_lyric_height(prev_c.zh, prev_c.en, prv_zh, prv_en)
+            : 54.0f * fs;
 
         float y_cur  = kCurAnchorY;
-        float y_prev = y_cur - est_prev_h - 22.0f;
-        float y_nxt  = (slot_cur >= 0) ? (y_cur + est_cur_h + 24.0f) : y_cur;
+        float y_prev = y_cur - est_prev_h - gap_prev;
+        float y_nxt  = (slot_cur >= 0) ? (y_cur + est_cur_h + gap_nxt) : y_cur;
 
-        configure_role(slot_prev, 1, prev_c, 28, 21, false, "#E2E8F0", "#94A3B8", y_prev, 0.30f, 36.0f);
-        configure_role(slot_cur,  2, cur_c,  35, 26, true,  "#FFFFFF", "#CBD5E1", y_cur,  1.00f, 44.0f);
-        configure_role(slot_nxt,  3, nxt_c,  30, 22, false, "#E2E8F0", "#94A3B8", y_nxt,  0.55f, 54.0f);
+        configure_role(slot_prev, 1, prev_c, prv_zh, prv_en, false, "#E2E8F0", "#94A3B8", y_prev, 0.30f, 36.0f);
+        configure_role(slot_cur,  2, cur_c,  cur_zh, cur_en, true,  "#FFFFFF", "#CBD5E1", y_cur,  1.00f, 44.0f);
+        configure_role(slot_nxt,  3, nxt_c,  nxt_zh, nxt_en, false, "#E2E8F0", "#94A3B8", y_nxt,  0.55f, 54.0f);
     }
 
     void sync(uint64_t now, bool hide_now) {
@@ -2044,6 +2060,8 @@ public:
         constexpr float kBgScales[3]  = {1.0f, 0.78f, 0.56f};
         constexpr const char* kTextColors[3] = {"#FFFFFF", "#E5E7EB", "#CBD5E1"};
         const bool tac_anim = (cfg_.police_tactical && !cfg_.reduced_motion);
+        const int pol_sz = std::lround(29.0f * cfg_.police_font_scale);
+        const float card_scale = cfg_.police_font_scale;  // 卡片宽度/行距跟随字号同比联动，防文字出框
         float pol_y = cfg_.police_y;
         for (int i = 0; i < 3; ++i) {
             auto& s = shadow_mb_.texts[i];
@@ -2053,14 +2071,14 @@ public:
                 bool was_fading  = (police_fade_until_[i] != 0);
                 police_fade_until_[i] = 0;
                 std::string safe_txt = truncate_utf8(e.text, 210);
-                std::string html = "<p align=\"left\"><font face=\"$font1\" size=\"29\" color=\"" + e.tag_hex +
-                                   "\"><b>" + html_escape(e.tag) + "：</b></font><font face=\"$font0\" size=\"29\" color=\"" +
+                std::string html = "<p align=\"left\"><font face=\"$font1\" size=\"" + std::to_string(pol_sz) + "\" color=\"" + e.tag_hex +
+                                   "\"><b>" + html_escape(e.tag) + "：</b></font><font face=\"$font0\" size=\"" + std::to_string(pol_sz) + "\" color=\"" +
                                    kTextColors[i] + "\">" + html_escape(safe_txt) + "</font></p>";
                 if (html != police_last_html_[i]) {
                     copy_cstr(s.html, sizeof(s.html), html);
                     s.html_seq++;
                     police_last_html_[i] = html;
-                    police_h_[i] = estimate_police_height(e.tag, safe_txt);
+                    police_h_[i] = estimate_police_height(e.tag, safe_txt, pol_sz, card_scale);
                     dirty_ = true;
                 }
                 if (uid_changed || was_fading || std::fabs(s.y - pol_y) > 1.0f ||
@@ -2069,7 +2087,7 @@ public:
                     s.flags = VH_TF_VISIBLE | VH_TF_HUG_STRIP | (slide_in ? VH_TF_FROM_EXPLICIT : 0u);
                     s.x = cfg_.police_x;
                     s.y = pol_y;
-                    s.w = 728.0f;
+                    s.w = 728.0f * card_scale;
                     s.alpha = kRowAlphas[i];
                     s.from_x = slide_in ? (cfg_.police_x - 44.0f) : cfg_.police_x;
                     s.from_y = slide_in ? pol_y : s.y;
@@ -2082,7 +2100,7 @@ public:
                     police_slot_uid_[i] = e.uid;
                     dirty_ = true;
                 }
-                pol_y += police_h_[i] + 24.0f;
+                pol_y += police_h_[i] + 24.0f * card_scale;
             } else if (police_fade_until_[i] != 0) {
                 if (now >= police_fade_until_[i]) {
                     s.flags = 0;
@@ -2906,15 +2924,15 @@ void run_session(pid_t pid, const BankTable& bank_tbl, TrackCache& track_cache, 
 
             // 电台电平门控：跌落与回升分离迟滞。关门门槛取用户档位，回升门槛取其 60%
             // （下限 0.150），避免电平在门限附近抖动后卡在关闭态、正常听歌也不出歌词。
-            // 调谐歌曲在场（song.active && song.is_tuned）时豁免电平跌落关门：这类曲目
-            // 由管理器 tuned_/radio_on_ 判定为正在播放，实测电子/舞曲稳定电平可能落在
-            // 关门门槛之下，按电平判死会让卡片反复 STOP/START 重建导致歌词闪烁；电平门控
-            // 仅在歌曲不在场时用于拦截换车/关台后的残留。
+            // tuned 歌曲仅作迟滞缓冲，不无条件豁免电平：调谐曲目还要仍有可闻电平
+            // （>= kTunedSongFloor）才算在场；低于地板的是换车/关台后内存回填的后台
+            // 残留（电平≈0），tuned 标志不再豁免，照常累计低电平并关门。
             float thr_off = cfg.radio_world_gain;
             float thr_on  = std::min(thr_off, std::max(0.150f, thr_off * 0.60f));
             bool tuned_song = song.active && song.is_tuned;
+            bool tuned_audible = tuned_song && radio_gain >= kTunedSongFloor;
             if (radio_on_air) {
-                if (tuned_song || radio_gain >= thr_off) {
+                if (radio_gain >= thr_off || tuned_audible) {
                     radio_low_ticks = 0;
                 } else {
                     ++radio_low_ticks;
@@ -2927,7 +2945,7 @@ void run_session(pid_t pid, const BankTable& bank_tbl, TrackCache& track_cache, 
                     }
                 }
             } else {
-                if (tuned_song || radio_gain >= thr_on) {
+                if (radio_gain >= thr_on || tuned_audible) {
                     radio_on_air = true;
                     radio_low_ticks = 0;
                     logf("RADIO LIVE gain=%.3f >= %.3f (gate lyrics on)", radio_gain, thr_on);

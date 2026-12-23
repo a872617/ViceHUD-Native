@@ -49,7 +49,7 @@
 <body>
 <div class="wrap">
   <div class="topbar">
-    <h1>ViceHUD 字幕增强 · 设置 <span class="ver">1.1.34</span></h1>
+    <h1>ViceHUD 字幕增强 · 设置 <span class="ver">1.1.37</span></h1>
     <div class="credit"><div>源代码：vyouweiyou</div><div>优化 By鱼加面</div></div>
   </div>
   <div class="sub">修改后点保存即时生效，无需重投业务或重开游戏。</div>
@@ -89,15 +89,19 @@ const GROUPS = [
     {k:"police_bg_alpha", label:"对讲条透明度", type:"range", min:0.10, max:0.85, step:0.01},
     {k:"police_x", label:"对讲条 X", type:"range", min:20, max:1800, step:1},
     {k:"police_y", label:"对讲条 Y", type:"range", min:120, max:1600, step:1},
+    {k:"police_font_scale", label:"对讲卡大小·字号", type:"range", min:0.80, max:3.00, step:0.05, hint:"字号与卡片同比缩放"},
     {k:"lyrics_anim_ms", label:"歌词动画时长(ms)", type:"num", min:0, max:600, step:10},
     {k:"lyrics_x", label:"歌词 X", type:"range", min:1400, max:3000, step:10},
-    {k:"lyrics_y", label:"歌词 Y", type:"range", min:200, max:1600, step:10}
+    {k:"lyrics_y", label:"歌词 Y", type:"range", min:200, max:1600, step:10},
+    {k:"lyrics_font_scale", label:"歌词字号", type:"range", min:0.80, max:1.40, step:0.05}
   ]},
-  {title:"灵敏度门限", rangeKeys:["npc","pol","scanner","radio"]}
+  {title:"灵敏度门限", segKeys:["npc","pol","scanner"], fields:[
+    {k:"radio_world_gain", label:"世界电台灵敏度", type:"range", min:0.10, max:0.60, step:0.01, hint:"越低越灵敏，越高只认大声"}
+  ]}
 ];
 
 const FALLBACK = {enabled:"1",police_mode:"tactical",lyrics_enabled:"1",lyrics_bilingual:"1",lyrics_scroll:"1",lyrics_banner:"1",reduced_motion:"0",
-  police_bg_alpha:"0.42",police_x:"86",police_y:"606",lyrics_anim_ms:"280",lyrics_x:"2480",lyrics_y:"824",
+  police_bg_alpha:"0.42",police_x:"86",police_y:"606",police_font_scale:"1.00",lyrics_anim_ms:"280",lyrics_x:"2480",lyrics_y:"824",lyrics_font_scale:"1.00",
   npc_min_gain:"0.016",npc_keep_gain:"0.007",pol_min_gain:"0.016",pol_keep_gain:"0.007",
   scanner_fe_gain:"0.005",scanner_pos_gain:"0.030",radio_world_gain:"0.350"};
 
@@ -139,11 +143,14 @@ function fieldVal(k){
 }
 function updatePreview(){
   const px=fieldVal("police_x"), py=fieldVal("police_y"), pa=fieldVal("police_bg_alpha")||0.42;
-  const lx=fieldVal("lyrics_x"), ly=fieldVal("lyrics_y");
+  const pfs=fieldVal("police_font_scale")||1, pcs=pfs;
+  const lx=fieldVal("lyrics_x"), ly=fieldVal("lyrics_y"), lfs=fieldVal("lyrics_font_scale")||1;
   const p=document.querySelector(".prev-police"), l=document.querySelector(".prev-lyrics");
   if(!p||!l) return;
   p.style.left=(px/3840*100)+"%"; p.style.top=((py-58)/2160*100)+"%"; p.style.opacity=pa;
+  p.style.width=(17.7*pcs).toFixed(1)+"%"; p.style.fontSize=(10*pfs).toFixed(1)+"px";
   l.style.left="auto"; l.style.right=((3840-(+lx+1280))/3840*100)+"%"; l.style.top=(ly/2160*100)+"%";
+  l.style.fontSize=(10*lfs).toFixed(1)+"px";
 }
 function buildPreview(){
   const pv=document.createElement("div"); pv.className="preview";
@@ -163,6 +170,7 @@ function render(){
       g.fields.forEach(f=>{
         const row=document.createElement("div"); row.className="row";
         const lab=document.createElement("div"); lab.className="lab"; lab.textContent=f.label; row.appendChild(lab);
+        if(f.hint){const h=document.createElement("span");h.className="hint";h.textContent=f.hint;lab.appendChild(h);}
         const ctrl=document.createElement("div"); ctrl.className="ctrl";
         if(f.type==="bool"){
           const sw=document.createElement("label"); sw.className="switch";
@@ -186,8 +194,9 @@ function render(){
         row.appendChild(ctrl); card.appendChild(row);
       });
       if(g.preview) card.appendChild(buildPreview());
-    }else{
-      g.rangeKeys.forEach(kind=>{
+    }
+    if(g.segKeys){
+      g.segKeys.forEach(kind=>{
         const R=RANGES[kind]; const row=document.createElement("div"); row.className="row";
         const lab=document.createElement("div"); lab.className="lab"; lab.textContent=R.label; row.appendChild(lab);
         const ctrl=document.createElement("div"); ctrl.className="ctrl";
@@ -207,10 +216,9 @@ function collect(){
       if(f.type==="bool") out[f.k]=f._inp.checked?"1":"0";
       else out[f.k]=f._inp.value.trim();
     });
-    if(g.rangeKeys) g.rangeKeys.forEach(kind=>{
+    if(g.segKeys) g.segKeys.forEach(kind=>{
       const R=RANGES[kind]; const t=R._pick||rangeGuess(kind);
-      if(kind==="radio"){ out[R.key]=String(R[t]); }
-      else if(kind==="scanner"){ out[R.feKey]=String(R[t].fe); out[R.posKey]=String(R[t].pos); }
+      if(kind==="scanner"){ out[R.feKey]=String(R[t].fe); out[R.posKey]=String(R[t].pos); }
       else { out[R.minKey]=String(R[t].min); out[R.keepKey]=String(R[t].keep); }
     });
   });
