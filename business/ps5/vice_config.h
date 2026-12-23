@@ -26,7 +26,7 @@ struct ViceConfig {
     uint32_t lyrics_anim_ms = 280u;
     float lyrics_x = 2480.0f;
     float lyrics_y = 824.0f;
-    float lyrics_font_scale = 1.0f;  // 歌词字号缩放系数（1.0=基准；0.80–1.40），热重载
+    float lyrics_font_scale = 1.0f;  // 歌词字号缩放系数（1.0=基准；0.80–3.00），热重载
 
     bool reduced_motion = false;   // true = gentle fade-only / minimal slide (friendly for MEMC / motion sensitivity)
 
@@ -71,7 +71,7 @@ struct ViceConfig {
             else if (k == "lyrics_anim_ms") lyrics_anim_ms = std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10)), 0u, 600u);
             else if (k == "lyrics_x") lyrics_x = std::clamp(std::strtof(v.c_str(), nullptr), 1400.0f, 3000.0f);
             else if (k == "lyrics_y") lyrics_y = std::clamp(std::strtof(v.c_str(), nullptr), 200.0f, 1600.0f);
-            else if (k == "lyrics_font_scale") lyrics_font_scale = std::clamp(std::strtof(v.c_str(), nullptr), 0.80f, 1.40f);
+            else if (k == "lyrics_font_scale") lyrics_font_scale = std::clamp(std::strtof(v.c_str(), nullptr), 0.80f, 3.00f);
             else if (k == "reduced_motion") reduced_motion = (v == "1" || v == "true");
             else if (k == "npc_min_gain") npc_min_gain = std::clamp(std::strtof(v.c_str(), nullptr), 0.002f, 0.200f);
             else if (k == "npc_keep_gain") npc_keep_gain = std::clamp(std::strtof(v.c_str(), nullptr), 0.001f, 0.100f);
