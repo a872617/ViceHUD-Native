@@ -516,6 +516,11 @@ struct StationProbeDiag {
     uint32_t pos_ms = 0;
     uint32_t dur_ms = 0;
     bool in_vhi = false;
+    uint32_t nsta = 0;      // 站点表总数（诊断）
+    uint32_t valid = 0;     // 遍历站点中能读出有效曲目的数量（诊断）
+    uint16_t v_ctrl = 0xffff;
+    uint32_t v_hash = 0;
+    uint32_t v_tid = 0;
 };
 
 class RadioMonitor {
@@ -705,6 +710,7 @@ public:
             *out_diag = StationProbeDiag{};
             out_diag->tuned_sp = tuned_;
             out_diag->radio_on = radio_on_;
+            out_diag->nsta = static_cast<uint32_t>(stations_.size());
         }
         if (!mgr_ || stations_.empty() || audio_engine < 0x10000000ULL) return best;
 
@@ -720,6 +726,36 @@ public:
                 out_track = std::move(tr);
                 return cand;
             }
+        }
+
+        // 乘客位兜底：tuned 句柄不反映 NPC 车台时（玩家坐副驾、NPC 开车），遍历站点表挑发声台。
+        // 兜底候选标记 is_tuned=false，上屏仍受全局电台电平门控与 freeze guard（曲目时钟推进）约束，
+        // 换车/关台后时钟不走的残留台会被 freeze guard 滤掉。
+        uint32_t valid = 0;
+        ActiveSong best_cand{};
+        std::shared_ptr<const Track> best_tr;
+        for (uint64_t sp : stations_) {
+            ActiveSong cand{};
+            std::shared_ptr<const Track> tr;
+            StationProbeDiag d{};
+            if (probe_station_song(mem, sp, false, 0.0f, audio_engine, ae_tick,
+                                   ae_routes, have_routes, track_cache, cand, tr, &d)) {
+                ++valid;
+                if (out_diag) {
+                    out_diag->valid = valid;
+                    out_diag->v_ctrl = cand.ctrl;
+                    out_diag->v_hash = cand.station_hash;
+                    out_diag->v_tid = cand.track_id;
+                }
+                if (!best_cand.active) {
+                    best_cand = cand;
+                    best_tr = std::move(tr);
+                }
+            }
+        }
+        if (best_cand.active) {
+            out_track = std::move(best_tr);
+            return best_cand;
         }
         return best;
     }
@@ -1362,9 +1398,13 @@ class PoliceCardBridge {
 
     std::string format_banner_html() const {
         if (banner_title_.empty() && banner_artist_.empty() && banner_station_.empty()) return {};
+        const float fs = cfg_.lyrics_font_scale;
+        auto bnr_sz = [](int base, float f) { return std::max(8, static_cast<int>(std::lround(base * f))); };
+        const int title_sz = bnr_sz(26, fs);
+        const int sub_sz   = bnr_sz(20, fs);
         std::string out = "<p align=\"right\">";
         if (!banner_title_.empty()) {
-            out += "<font face=\"$font1\" size=\"26\" color=\"#FFFFFF\"><b>" +
+            out += "<font face=\"$font1\" size=\"" + std::to_string(title_sz) + "\" color=\"#FFFFFF\"><b>" +
                    html_escape(truncate_utf8(banner_title_, 72)) + "</b></font>";
         }
         std::string sub;
@@ -1375,7 +1415,7 @@ class PoliceCardBridge {
         }
         if (!sub.empty()) {
             if (!banner_title_.empty()) out += "<br/>";
-            out += "<font face=\"$font0\" size=\"20\" color=\"#CBD5E1\">" + sub + "</font>";
+            out += "<font face=\"$font0\" size=\"" + std::to_string(sub_sz) + "\" color=\"#CBD5E1\">" + sub + "</font>";
         }
         out += "</p>";
         return out;
@@ -1799,12 +1839,13 @@ public:
         copy_cstr(b.html, sizeof(b.html), html);
         b.html_seq++;
         b.flags = VH_TF_VISIBLE | VH_TF_SHADOW | (slide_in ? VH_TF_FROM_EXPLICIT : 0u);
+        const float fs = cfg_.lyrics_font_scale;
         b.x = cfg_.lyrics_x;
-        b.y = cfg_.lyrics_y - 88.0f;
+        b.y = cfg_.lyrics_y - 88.0f * fs;
         b.w = kLyrW;
         b.alpha = target_alpha;
         b.from_x = cfg_.lyrics_x;
-        b.from_y = slide_in ? (b.y + 14.0f) : b.y;
+        b.from_y = slide_in ? (b.y + 14.0f * fs) : b.y;
         b.from_alpha = slide_in ? 0.0f : b.alpha;
         b.anim_dur_ms = cfg_.reduced_motion ? 180u : kBannerFadeInMs;
         b.anim_seq++;
@@ -2587,6 +2628,7 @@ void run_session(pid_t pid, const BankTable& bank_tbl, TrackCache& track_cache, 
     uint64_t last_diag_tuned = 0;
     uint8_t last_diag_on = 0xff;
     uint32_t last_diag_tid = 0;
+    uint32_t last_diag_valid = 0xffffffffu;
     // Radio lyric freeze tracker: same track whose playback position stops advancing
     // across consecutive ticks is treated as a stale residual (switched car / radio
     // left on in a previous vehicle), and lyrics are not pushed.
@@ -2883,14 +2925,18 @@ void run_session(pid_t pid, const BankTable& bank_tbl, TrackCache& track_cache, 
             StationProbeDiag diag{};
             ActiveSong song = radio_mon.detect_active_song(mem, audio_engine, ae_routes, have_routes,
                                                            track_cache, song_tr, &diag);
-            if (diag.tuned_sp != last_diag_tuned || diag.radio_on != last_diag_on || diag.tid != last_diag_tid) {
+            if (diag.tuned_sp != last_diag_tuned || diag.radio_on != last_diag_on ||
+                diag.tid != last_diag_tid || diag.valid != last_diag_valid) {
                 last_diag_tuned = diag.tuned_sp;
                 last_diag_on = diag.radio_on;
                 last_diag_tid = diag.tid;
-                logf("RADIO STATE tuned=0x%llx on=%u ctrl=%u st=0x%08x tcnt=%u tid=%08x vhi=%d pos=%ums/%ums",
+                last_diag_valid = diag.valid;
+                logf("RADIO STATE tuned=0x%llx on=%u nsta=%u valid=%u ctrl=%u st=0x%08x tcnt=%u tid=%08x vhi=%d pos=%ums/%ums | scan ctrl=%u st=0x%08x tid=%08x",
                      static_cast<unsigned long long>(diag.tuned_sp), static_cast<unsigned>(diag.radio_on),
+                     diag.nsta, diag.valid,
                      static_cast<unsigned>(diag.ctrl), diag.st_hash, diag.tcnt, diag.tid,
-                     diag.in_vhi ? 1 : 0, diag.pos_ms, diag.dur_ms);
+                     diag.in_vhi ? 1 : 0, diag.pos_ms, diag.dur_ms,
+                     static_cast<unsigned>(diag.v_ctrl), diag.v_hash, diag.v_tid);
             }
 
             // Freeze guard: a residual stale track (switched vehicles / radio left on

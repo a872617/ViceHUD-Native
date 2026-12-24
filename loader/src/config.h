@@ -13,7 +13,7 @@
 #define GAME_PROC_COMM       "eboot.bin"
 
 /* ---- 二创版本号（基点原作者 v0.7.1，每次发布 +0.001） ---- */
-#define VICE_VERSION         "1.1.39"
+#define VICE_VERSION         "1.1.41"
 
 /* ---- 挂点 A：邮箱/队列回调（不与 Leonida 冲突） ---- */
 #define HOOK_A_SLOT          0x6f5d311UL   /* 槽（游戏函数指针表） */
