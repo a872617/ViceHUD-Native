@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -20,6 +21,12 @@ extern const uint8_t _binary_data_web_page_html_end[];
 typedef struct { char key[48]; char val[160]; } KV;
 static KV g_kv[MAX_KV];
 static int g_nkv = 0;
+
+/* 网页停止请求：webserver 线程置位，主循环轮询到后退出常驻壳。 */
+static volatile sig_atomic_t g_stop_requested = 0;
+
+void web_request_stop(void) { g_stop_requested = 1; }
+int  web_stop_pending(void) { return g_stop_requested != 0; }
 
 /* ---------- ini 键值透传 ---------- */
 
@@ -211,6 +218,10 @@ static void handle_client(int fd) {
         ini_save();
         http_reply(fd, 200, "application/json", "{\"ok\":true}", 11);
         loader_log("web: config saved via browser (%d keys)\n", g_nkv);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/stop") == 0) {
+        web_request_stop();
+        http_reply(fd, 200, "application/json", "{\"ok\":true}", 11);
+        loader_log("web: stop requested via browser, shutting down.\n");
     } else {
         http_reply(fd, 404, "text/plain", "not found", 9);
     }

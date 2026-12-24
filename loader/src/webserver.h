@@ -6,3 +6,7 @@
  * 成功返回 0，失败返回 -1。
  */
 int web_server_start(void);
+
+/* 网页触发停止：标记请求，主循环退出前回收业务并清理 pid 文件。 */
+void web_request_stop(void);
+int  web_stop_pending(void);

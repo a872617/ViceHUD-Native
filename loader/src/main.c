@@ -54,6 +54,12 @@ main(void) {
     int rename_ticks = 0;
 
     for (;;) {
+        /* 网页触发停止：退出常驻壳，退出前统一回收业务并清 pid 文件。 */
+        if (web_stop_pending()) {
+            loader_log("web stop requested, loader shutting down.\n");
+            break;
+        }
+
         pid_t pid = 0;
 
         if (stop_requested()) {
@@ -132,7 +138,7 @@ main(void) {
         int beat = 0;
         int lost = 0;
         loader_log("game pid=%d: watching until close.\n", pid);
-        while (pid_alive(pid) && !stop_requested()) {
+        while (pid_alive(pid) && !stop_requested() && !web_stop_pending()) {
             sleep(HEARTBEAT_SEC);
             beat++;
 
@@ -171,8 +177,18 @@ main(void) {
         /* 5. 游戏退出，回收本局业务，再回环等待下一局。 */
         loader_log("game pid=%d exited, looping.\n", pid);
         reap_business(pid, self);
+        if (web_stop_pending()) break;
         sleep(POLL_INTERVAL_SEC);
     }
+
+    /* 退出前：二次回收残留业务（壳轮询退出前可能重投一次），再清两个 pid 文件，
+     * 避免下次注入被单实例去重按旧 pid 误判。 */
+    reap_business(0, self);
+    sleep(1);
+    reap_business(0, self);
+    remove(PID_PATH);
+    remove(LOADER_PID_PATH);
+    loader_log("loader stopped, pid files cleaned.\n");
 
     return 0;
 }
