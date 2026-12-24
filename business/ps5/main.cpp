@@ -728,35 +728,9 @@ public:
             }
         }
 
-        // 乘客位兜底：tuned 句柄不反映 NPC 车台时（玩家坐副驾、NPC 开车），遍历站点表挑发声台。
-        // 兜底候选标记 is_tuned=false，上屏仍受全局电台电平门控与 freeze guard（曲目时钟推进）约束，
-        // 换车/关台后时钟不走的残留台会被 freeze guard 滤掉。
-        uint32_t valid = 0;
-        ActiveSong best_cand{};
-        std::shared_ptr<const Track> best_tr;
-        for (uint64_t sp : stations_) {
-            ActiveSong cand{};
-            std::shared_ptr<const Track> tr;
-            StationProbeDiag d{};
-            if (probe_station_song(mem, sp, false, 0.0f, audio_engine, ae_tick,
-                                   ae_routes, have_routes, track_cache, cand, tr, &d)) {
-                ++valid;
-                if (out_diag) {
-                    out_diag->valid = valid;
-                    out_diag->v_ctrl = cand.ctrl;
-                    out_diag->v_hash = cand.station_hash;
-                    out_diag->v_tid = cand.track_id;
-                }
-                if (!best_cand.active) {
-                    best_cand = cand;
-                    best_tr = std::move(tr);
-                }
-            }
-        }
-        if (best_cand.active) {
-            out_track = std::move(best_tr);
-            return best_cand;
-        }
+        // 副驾/下车/换车/关台不做站点遍历兜底：tuned 句柄置 0 时游戏未提供当前在播台的
+        // 可读接口，遍历站点只能挑到后台残留曲目，易错推错歌并反复闪屏；此时一律不推歌词。
+        // 仅 tuned 句柄有效（自己开车 / 戴耳机）的曲目经上方路径返回。
         return best;
     }
 };
